@@ -135,6 +135,7 @@ aside.panel{margin-top:14px}.metrics{grid-template-columns:repeat(2,1fr)}.metric
       <button data-view="persp" class="active">Perspective</button>
       <button data-view="eye">Eye level</button>
       <button data-view="top">Top</button>
+      <button id="walk-vr" disabled>Enter Walkable VR</button>
     </div>
     <div class="chips" id="chips">
       <span data-c="sense">Sensing</span><span data-c="antic">Anticipating</span><span data-c="form">Forming</span><span data-c="neg">Negotiating air</span><span data-c="lock">Locking</span><span data-c="hold">Holding</span><span data-c="release">Releasing</span><span data-c="fail">Air lost</span>
@@ -143,6 +144,7 @@ aside.panel{margin-top:14px}.metrics{grid-template-columns:repeat(2,1fr)}.metric
     <div class="fallback" id="fallback" hidden>3D view unavailable (WebGL is off in this browser). The plan, controls and all scenarios below still work.</div>
   </div>
 
+  <p id="walk-vr-status" class="small" role="status">Walk at full scale in Quest Browser. Stand still to raise the floor around you.</p>
   <div class="plancard">
     <div class="planhead">
       <div><div class="micro">Interaction plan · tap to add people</div></div>
@@ -578,8 +580,18 @@ function liveTick(dt,p){if(!live)return;retryT-=dt;if(retryT<=0&&waiting.length)
  nextArrival-=dt;if(nextArrival<=0){spawn(p);nextArrival=-Math.log(1-rnd()*.999)*60/p.rate}}
 function setLive(on){live=on;$('liveBtn').classList.toggle('active',on);$('liveBtn').textContent=on?'● Live · on':'○ Live · off';if(on&&nextArrival>2)nextArrival=0}
 
+let xrVisitor = null, xrFloorResponse = null;
+function applyVisitorTargets(){
+ if(!xrVisitor)return;
+ for(const c of cells){
+  const response=xrFloorResponse(c,xrVisitor);
+  if(!response||c.load>0)continue;
+  if(response==="clear")Object.assign(c,{kind:"path",prio:PRIO.path,target:0});
+  else if(c.prio<PRIO[response])Object.assign(c,{kind:response,prio:PRIO[response],target:H[response]});
+ }
+}
 function step(dt){if(paused)return;const p=prm();const sdt=dt*p.speed;const n=Math.ceil(sdt/.05);const h=sdt/n;
- for(let k=0;k<n;k++){simTime+=h;for(const e of events)if(!e.done&&simTime>=e.t){e.done=true;e.fn()}liveTick(h,p);decide(h,p);physics(h,p);move(h,p)}}
+ for(let k=0;k<n;k++){simTime+=h;for(const e of events)if(!e.done&&simTime>=e.t){e.done=true;e.fn()}liveTick(h,p);decide(h,p);applyVisitorTargets();physics(h,p);move(h,p)}}
 
 /* ---------- UI text ---------- */
 function outcome(){const seats=agents.filter(a=>a.committed).length,tables=clusters.filter(c=>c.table).length,ws=walls.filter(w=>w.cells.some(c=>c.h>.6)).length,raised=cells.filter(c=>c.h>.05).length;
@@ -766,8 +778,16 @@ if(gl){try{initGL()}catch(err){console.error(err);prog=null}}
 if(!prog)$('fallback').hidden=false;
 resize();setView('persp');preset('live');setTimeout(runSweep,1200);
 // a hidden page (e.g. inside a presentation slide) can have zero size; one bad frame must never stop the loop
-let last=0;function frame(t){try{const dt=Math.min(.05,(t-last)/1000||.016);last=t;step(dt);render();drawPlan();if(t-lastUI>140){ui();lastUI=t}}catch(e){console.error(e)}requestAnimationFrame(frame)}
+let last=0;function frame(t){if(xrVisitor){last=t;requestAnimationFrame(frame);return}try{const dt=Math.min(.05,(t-last)/1000||.016);last=t;step(dt);render();drawPlan();if(t-lastUI>140){ui();lastUI=t}}catch(e){console.error(e)}requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
+if(navigator.xr){
+ import("./stratum-vr/walkthrough.js").then(({attachWalkthrough})=>attachWalkthrough({
+  halfWidth:HX,halfDepth:HY,cells:()=>cells,
+  vertices:()=>{buildScene();return V},step,
+  enter:(visitor,response)=>{xrVisitor=visitor;xrFloorResponse=response},
+  leave:()=>{xrVisitor=null;xrFloorResponse=null}
+ })).catch(error=>{$("walk-vr-status").textContent="Could not load the VR walkthrough. "+error.message});
+}
 </script>
 </body>
 </html>
